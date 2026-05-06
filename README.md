@@ -1,47 +1,43 @@
 # InPost Route Optimizer
 
-A small Streamlit application that helps a courier plan a delivery route between
-InPost parcel lockers in a chosen city, using real data from the public InPost
-points API and free OSRM driving directions.
+## Author
 
-**Demo:** [https://youtu.be/YQn1_pj9oA8](https://youtu.be/YQn1_pj9oA8)
+- **Name:** [Miłosz Zieliński]
+- **Email:** [zielim303@onet.pl]
 
----
+## Overview
 
-## Running it
+A small Streamlit app that helps a courier plan a delivery route between
+InPost parcel lockers in a chosen city. It fetches operating lockers from the
+public InPost points API, lets the user pick stops by clicking the map,
+calculates a driving route via OSRM, and exports it to Google Maps.
 
-Requires Python 3.10+ and an internet connection.
+## Demo & Description
 
-```bash
-pip install -r requirements.txt
-streamlit run app.py
-```
+**Demo video:** [https://youtu.be/YQn1_pj9oA8](https://youtu.be/YQn1_pj9oA8)
 
----
+### Problem definition
 
+The brief was intentionally vague — *do something meaningful with the InPost
+API*. The interesting part of the task was therefore not the code but
+choosing what to build. I started by exploring the API and asking what the
+data could honestly support.
 
-### What the data actually gives you
+The `/v1/points` endpoint returns, per locker: name, coordinates, structured
+address, operational status, and free-text location description. Filtering is
+supported by `city`, `status`, with `page` / `per_page` pagination. That is
+real, contractual data — no live capacity, no parcel-level info, no analytics,
+no pricing.
 
-The `/v1/points` endpoint returns, per locker:
-
-- a name, coordinates, structured address, operational status, free-text
-  location description.
-
-Filtering is supported by `city`, `status`, with `page` / `per_page` pagination.
-
-That is all real, stable, contractual data. No live capacity, no parcel-level
-information, no analytics, no pricing.
-
-### Ideas I considered and rejected
+Ideas I considered and rejected:
 
 | Idea | Why I dropped it |
 |---|---|
-| Analytics dashboard | No historical data in the API; I would be inventing it. I did briefly consider mapping coverage gaps for new locker placements, but I suspect that's an obvious pick many candidates would make.|
-| Locker availability monitor | The public API does not expose live capacity.  |
+| Analytics dashboard | No historical data in the API; I would be inventing it. I did briefly consider mapping coverage gaps for new locker placements, but I suspect that's an obvious pick many candidates would make. |
+| Locker availability monitor | The public API does not expose live capacity. |
 | Locker recommender ("find me the closest one") | Reduces to a one-line distance calculation. Google Maps already does this. |
 
-
-### What I picked
+What I picked:
 
 > A courier has a list of lockers to visit today. They need a fast way to pick
 > the lockers from a city, plan the driving order, and hand the resulting route
@@ -51,9 +47,7 @@ This problem is small, concrete, and uses exactly the fields the API actually
 returns. It also has a natural seam where a second free service (OSRM) can do
 the routing without inventing infrastructure.
 
----
-
-## How it works
+### How the app works
 
 1. Type a city name and press **Pobierz Paczkomaty**. The app fetches all
    *operating* lockers from the InPost API, caches them for an hour, and
@@ -69,22 +63,7 @@ the routing without inventing infrastructure.
 
 Distance and driving time appear next to the export button.
 
----
-
-## Stack and decisions
-
-| Choice | Reason |
-|---|---|
-| **Python + Streamlit** | The deliverable is a focused tool one person uses, not a SaaS product. Streamlit gives a real reactive UI in one file with no separate frontend, no build step, no auth scaffolding. The right tool for the scope. |
-| **Folium + streamlit-folium** | Folium is mature, renders OpenStreetMap tiles for free, and supports the click events I need. `streamlit-folium` bridges marker and map clicks back into Streamlit's reactive model. |
-| **OSRM public demo server** | Free, no API key, returns polyline-encoded geometry that Folium renders directly. Sufficient for a demo; production would need self-hosting or a paid provider with an SLA. |
-| **`polyline` package** | The standard Python implementation of Google's polyline algorithm. |
-| **`requests`** | Boring and reliable. No async; the use case does not need it. |
-| **`@st.cache_data(ttl=3600)`** | Respects the InPost API. Streamlit's cache does not store exceptions, so transient API failures do not poison it. |
-
----
-
-## Project structure
+### Architecture
 
 ```
 .
@@ -98,34 +77,85 @@ Distance and driving time appear next to the export button.
 └── README.md
 ```
 
-The split follows a single rule: **separate what you can test in isolation
-from what you cannot.** `services.py` is pure Python — given a URL and inputs
-it returns parsed data or raises a typed exception. The helpers are pure
-functions over plain dicts. Both can be tested with vanilla `pytest`.
-`app.py` is tightly coupled to Streamlit and would only be testable through
-end-to-end browser automation, which is out of scope.
+The split follows a single rule: **separate what can be tested in isolation
+from what cannot.** `services.py` is pure Python — given a URL and inputs it
+returns parsed data or raises a typed exception (`APITimeout`,
+`APIConnectionError`, `APIHttpError`, `APIInvalidResponse`, all subclassing
+`APIError`). The helpers are pure functions over plain dicts. Both are
+unit-tested with vanilla `pytest`. `app.py` is tightly coupled to Streamlit
+and catches the typed exceptions to render `st.error` / `st.warning`. This
+keeps the UI as the single place that translates errors into messages.
 
-I considered keeping everything in one file. At ~550 lines it would still be
-readable. I split it because (a) the API layer becomes trivially testable, and
-(b) the error model becomes explicit — typed exceptions in `services.py`,
-translated to UI messages in `app.py`. I did not split further; three
-top-level Python files for a tool of this scope is the right amount of
-structure.
+I considered keeping everything in one file (~550 lines, still readable). I
+split because (a) the API layer becomes trivially testable, and (b) the error
+model becomes explicit. I did not split further — three top-level Python
+files is the right amount of structure for this scope.
 
----
+## Technologies
 
-## Error handling
+| Choice | Reason |
+|---|---|
+| **Python 3.10+** | Modern type hint syntax (`list[dict]`, `tuple[float, float]`) without `Optional[...]` everywhere. |
+| **Streamlit** | Reactive UI in one file, no separate frontend, no build step. The right tool for a focused single-user tool, not a SaaS product. |
+| **Folium + streamlit-folium** | Folium is a mature Leaflet wrapper with free OpenStreetMap tiles. `streamlit-folium` bridges marker and map clicks back into Streamlit's reactive model. |
+| **OSRM public demo server** | Free, no API key, returns polyline-encoded geometry that Folium renders directly. Sufficient for a demo; production would need self-hosting or a paid provider with an SLA. |
+| **`polyline`** | Standard Python implementation of Google's polyline algorithm. One function call, predictable output. |
+| **`requests`** | Boring and reliable. No async; the use case does not need it. |
+| **`pytest`** | Standard test runner. |
+| **`@st.cache_data(ttl=3600)`** | Respects the InPost API. Streamlit's cache does not store exceptions, so transient API failures do not poison it. |
 
-Errors are split between layers:
+## How to run
 
-- **`services.py`** raises typed exceptions: `APITimeout`, `APIConnectionError`,
-  `APIHttpError`, `APIInvalidResponse`, all subclassing `APIError`. Each
-  carries a UI-friendly message.
-- **`app.py`** catches them and renders `st.error` / `st.warning`.
+### Prerequisites
 
-This separation keeps the service functions pure and testable, and the UI
-gets one consistent place to translate errors. The app stays usable after any
-failure — there is no global crash path.
+- Python 3.10 or newer
+- An internet connection (the app calls public InPost and OSRM APIs)
 
----
+### Build & run
 
+```bash
+git clone https://github.com/zielinskim04/InPost.git
+cd https://github.com/zielinskim04/InPost.git
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The app opens at `http://localhost:8501`.
+
+## What I would do with more time
+
+In priority order:
+
+1. **`tests/test_services.py` with mocked HTTP** (using `responses` or
+   `requests-mock`) — the API layer is already structured to make this
+   straightforward. This is the most obvious next step and the cheapest win.
+2. **List of lockers** - instead choosing lockers on map I could add an option to upload a list of lockers. Somehow to automate the process of choosing lockers.
+3. **Richer locker filtering** — 24/7 access, parcel size, accessibility.
+   The data is in the API, just not exposed in the UI yet.
+4. **Mobile app** - I do not have an experience with mobile apps, but that is someting I would definitely try to develop.
+
+## AI usage
+
+Yes — I used Claude as a pair programmer throughout. It helped with:
+
+- Initial scaffolding of `app.py` (Streamlit + Folium + the click handling
+  for `st_folium`, which has a few non-obvious quirks around
+  `last_clicked` vs `last_object_clicked`).
+- Refactoring the single-file prototype into `services.py` / `helpers.py` /
+  `tests/`, including the typed-exception design.
+- Writing the unit-test cases (I reviewed each assertion and added edge
+  cases I cared about).
+- Drafts of this README, which I edited for tone, structure, and accuracy.
+
+I verified everything by running it: every refactor was followed by `pytest`
+and a manual smoke test in the browser. Suggestions that did not match what I
+wanted (over-abstracted layers, extra files, features outside the scope) were
+rejected. The product decisions — what to build, what to scope out, what to
+leave were mine.
+
+## Anything else?
+
+The UI is in Polish (the user is a Polish courier) and this README is in
+English (the readers are reviewers). I think that is the right split for the
+audience and worth flagging explicitly so the language switch in the
+screenshots / demo video is not a surprise.
